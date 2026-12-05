@@ -6,6 +6,9 @@ const app = express();
 const ejs = require("ejs");
 const path = require("path");
 const fs = require("fs");
+const upload = require("./config/multer");
+const cloudinary = require("./config/cloudinary");
+const { Readable } = require("stream");
 
 const ExpressError = require("./ExpressError");
 const mysql = require("mysql2");
@@ -18,6 +21,7 @@ const { isLoggedIn, isNotLoggedIn } = require("./middleware/loggedin");
 const login = require("./authentication/login");
 const signin = require("./authentication/signin");
 const logout = require("./authentication/logout");
+const buy = require("./buying/buy.js");
 
 const connection = require("./connection");
 
@@ -84,6 +88,7 @@ app.use((req, res, next) => {
 app.use(login);
 app.use(signin);
 app.use(logout);
+app.use(buy);
 
 //Error handler Middleware
 function asyncWrap(fn){
@@ -118,18 +123,35 @@ app.get("/prds/new",isLoggedIn,(req,res)=>{
     res.render("new.ejs");
 });
 
-app.post("/prds/new",isLoggedIn,asyncWrap(async(req,res)=>{
+app.post("/prds/new",isLoggedIn, upload.single("image"), asyncWrap(async(req,res)=>{
     const { error, value } = schema.validate(req.body);
     if(error){
         return res.status(400).send(error.message);
-    }else{
-        let{image,description,price,category}=value;
-        let user_id = req.user.id;
-        let seller_name = req.user.username;
-        let q="INSERT INTO PRODUCTS(image,description,price,seller_name,category,user_id)values(?,?,?,?,?,?)";
-        await connection.query(q,[image,description,price,seller_name,category,user_id]);
-        res.redirect("/prds");
     }
+    if(!req.file){
+        return res.status(400).send("Please upload an image");
+    }
+    const result = await new Promise((resolve, reject) => {
+
+        const uploadStream = cloudinary.uploader.upload_stream(
+            { folder: "refind_products" },
+            (error, result) => {
+                if (error) return reject(error);
+                resolve(result);
+            }
+        );
+
+        Readable.from(req.file.buffer).pipe(uploadStream);
+    });
+
+    // Get Cloudinary image URL
+    let image = result.secure_url;
+    let{description,price,category}=value;
+    let user_id = req.user.id;
+    let seller_name = req.user.username;
+    let q="INSERT INTO PRODUCTS(image,description,price,seller_name,category,user_id)values(?,?,?,?,?,?)";
+    await connection.query(q,[image,description,price,seller_name,category,user_id]);
+    res.redirect("/prds");
 }));
 
 
@@ -210,6 +232,8 @@ app.delete("/prds/:id",isLoggedIn,asyncWrap(async(req,res)=>{
         res.redirect("/prds");
     }
 }));
+
+
 
 const port=8080;
 app.listen(port,()=>{

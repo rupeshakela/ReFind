@@ -2,7 +2,6 @@ const Joi = require('joi');
 const passport = require('passport');
 
 const schema = Joi.object({
-    image: Joi.string().uri().required(),
     description: Joi.string().trim().required(),
     price: Joi.number().positive().precision(2).required(),
     category:Joi.string().required(),
